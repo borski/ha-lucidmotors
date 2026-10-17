@@ -341,6 +341,9 @@
           "derated_charging_power": "Reduced charging power",
           "savetime_temp_precon": "Warming battery to save time"
         }
+      },
+      "notices": {
+        "name": "Recall and service notices"
       }
     },
     "binary_sensor": {
