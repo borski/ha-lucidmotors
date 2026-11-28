@@ -32,7 +32,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import LucidBaseEntity
 from .const import DOMAIN
-from .coordinator import LucidDataUpdateCoordinator
+from .coordinator import LucidDataUpdateCoordinator, charge_port_reading_is_reliable
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -357,6 +357,7 @@ class LucidBinarySensor(LucidBaseEntity, BinarySensorEntity):
         super().__init__(coordinator, vehicle)
         self.entity_description = description
         self._attr_unique_id = f"{vehicle.config.vin}-{description.key}"
+        self._last_trusted_is_on: bool | None = None
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -373,8 +374,16 @@ class LucidBinarySensor(LucidBaseEntity, BinarySensorEntity):
         super()._handle_coordinator_update()
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         """Return the state."""
+        if self.entity_description.key == "charge_port":
+            # Asleep and unplugged, the car reports the port as open even
+            # when it is closed, so keep the last trusted state.
+            if charge_port_reading_is_reliable(self.vehicle):
+                self._last_trusted_is_on = self.entity_description.is_on_fn(
+                    self.vehicle
+                )
+            return self._last_trusted_is_on
         return self.entity_description.is_on_fn(self.vehicle)
 
     @property
