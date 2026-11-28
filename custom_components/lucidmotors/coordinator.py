@@ -6,7 +6,14 @@ import asyncio
 from datetime import timedelta, datetime
 import logging
 
-from lucidmotors import APIError, LucidAPI, Vehicle, StatusCode, PowerState
+from lucidmotors import (
+    APIError,
+    ChargeState,
+    LucidAPI,
+    PowerState,
+    StatusCode,
+    Vehicle,
+)
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -24,6 +31,22 @@ from .const import (
 # asleep matches the car (nshp/python-lucidmotors#23). SLEEP_CHARGE stays
 # on the awake rate so charging progress updates promptly.
 IDLE_POWER_STATES = frozenset({PowerState.POWER_STATE_SLEEP, 12, 13})
+
+
+def charge_port_reading_is_reliable(vehicle: Vehicle) -> bool:
+    """Return True if the reported charge port door state can be trusted.
+
+    While the car is asleep and unplugged, Gravity reports the charge port
+    door as DOOR_STATE_OPEN even though it is closed (it flips back to
+    closed as soon as the car wakes). The door cannot move without waking
+    the car, so while asleep and unplugged we keep the last trusted value.
+    """
+    if vehicle.state.power not in IDLE_POWER_STATES:
+        return True
+    return vehicle.state.charging.charge_state != ChargeState.Value(
+        "CHARGE_STATE_NOT_CONNECTED"
+    )
+
 
 _LOGGER = logging.getLogger(__name__)
 
