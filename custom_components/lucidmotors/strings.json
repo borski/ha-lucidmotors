@@ -315,6 +315,16 @@
           "folded_out": "Unfolded",
           "idle": "Idle"
         }
+      },
+      "cabin_precondition_status": {
+        "name": "Cabin preconditioning status",
+        "state": {
+          "active": "Active",
+          "temperature_reached": "Temperature reached",
+          "timed_out": "Timed out",
+          "canceled": "Canceled",
+          "inactive": "Inactive"
+        }
       }
     },
     "binary_sensor": {
