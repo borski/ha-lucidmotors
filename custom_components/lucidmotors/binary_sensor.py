@@ -371,11 +371,6 @@ class LucidBinarySensor(LucidBaseEntity, BinarySensorEntity):
         for attr in self.entity_description.key_path:
             state = getattr(state, attr)
         state = getattr(state, self.entity_description.key)
-        super()._handle_coordinator_update()
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return the state."""
         if self.entity_description.key == "charge_port":
             # Asleep and unplugged, the car reports the port as open even
             # when it is closed, so keep the last trusted state.
@@ -383,6 +378,17 @@ class LucidBinarySensor(LucidBaseEntity, BinarySensorEntity):
                 self._last_trusted_is_on = self.entity_description.is_on_fn(
                     self.vehicle
                 )
+            else:
+                _LOGGER.debug(
+                    "Ignoring charge port state of %s while asleep",
+                    self.vehicle.config.nickname,
+                )
+        super()._handle_coordinator_update()
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the state."""
+        if self.entity_description.key == "charge_port":
             return self._last_trusted_is_on
         return self.entity_description.is_on_fn(self.vehicle)
 

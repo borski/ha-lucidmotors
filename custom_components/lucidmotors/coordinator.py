@@ -39,12 +39,14 @@ def charge_port_reading_is_reliable(vehicle: Vehicle) -> bool:
     While the car is asleep and unplugged, Gravity reports the charge port
     door as DOOR_STATE_OPEN even though it is closed (it flips back to
     closed as soon as the car wakes). The door cannot move without waking
-    the car, so while asleep and unplugged we keep the last trusted value.
+    the car, so while asleep and unplugged (or with an unknown charge
+    state) we keep the last trusted value.
     """
     if vehicle.state.power not in IDLE_POWER_STATES:
         return True
-    return vehicle.state.charging.charge_state != ChargeState.Value(
-        "CHARGE_STATE_NOT_CONNECTED"
+    return vehicle.state.charging.charge_state not in (
+        ChargeState.CHARGE_STATE_NOT_CONNECTED,
+        ChargeState.CHARGE_STATE_UNKNOWN,
     )
 
 
