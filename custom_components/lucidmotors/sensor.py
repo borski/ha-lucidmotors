@@ -613,8 +613,9 @@ SENSOR_TYPES: list[LucidSensorEntityDescription] = [
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfPower.KILO_WATT,
         suggested_display_precision=1,
-        # Sub-milliwatt readings are floating point noise, not charging.
-        value=lambda value, _: None if value < 0.001 else value,
+        # Sub-watt readings are floating point noise. Negative values occur during
+        # RangeXChange discharging, so only clip near zero.
+        value=lambda value, _: None if abs(value) < 0.001 else value,
     ),
     LucidSensorEntityDescription(
         key="charge_state",
