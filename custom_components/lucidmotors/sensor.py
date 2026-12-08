@@ -35,6 +35,7 @@ from lucidmotors import (
     SentryThreat,
     SentryUsbDriveStatus,
     SentryRemoteAlarmState,
+    MirrorFoldState,
     enum_to_str,
 )
 from lucidmotors.const import TIRE_PRESSURE_MAX, CHARGE_SESSION_TIME_MAX
@@ -110,6 +111,16 @@ ALARM_STATUS = {
     AlarmStatus.ALARM_STATUS_PANIC_MODE: "Panic mode",
     AlarmStatus.ALARM_STATUS_SHOCK: "Shock",
     AlarmStatus.ALARM_STATUS_TILT: "Tilt",
+}
+
+
+# Where each folding mirror is. IDLE is the car's own word and is kept as it
+# is, since it does not say which way the mirror points. UNKNOWN is left out
+# and reads as unknown.
+MIRROR_FOLD_STATE = {
+    MirrorFoldState.MIRROR_FOLD_STATE_FOLDED_IN: "folded_in",
+    MirrorFoldState.MIRROR_FOLD_STATE_FOLDED_OUT: "folded_out",
+    MirrorFoldState.MIRROR_FOLD_STATE_IDLE: "idle",
 }
 
 
@@ -780,6 +791,24 @@ SENSOR_TYPES: list[LucidSensorEntityDescription] = [
             SentryUsbDriveStatus.SENTRY_USB_DRIVE_NOT_CONNECTED: "not_connected",
             SentryUsbDriveStatus.SENTRY_USB_DRIVE_IDLE: "idle",
         }.get(value),
+    ),
+    LucidSensorEntityDescription(
+        key="front_left_mirror_fold_state",
+        key_path=["state", "body"],
+        translation_key="front_left_mirror",
+        icon="mdi:car-side",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(MIRROR_FOLD_STATE.values()),
+        value=lambda value, _: MIRROR_FOLD_STATE.get(value),
+    ),
+    LucidSensorEntityDescription(
+        key="front_right_mirror_fold_state",
+        key_path=["state", "body"],
+        translation_key="front_right_mirror",
+        icon="mdi:car-side",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(MIRROR_FOLD_STATE.values()),
+        value=lambda value, _: MIRROR_FOLD_STATE.get(value),
     ),
 ]
 
