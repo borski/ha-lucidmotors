@@ -58,19 +58,20 @@ class LucidCoverEntityDescription(
 
 # Kind of arbitrary relative mapping of strange overly verbose "how open is my
 # window" descriptions from Lucid to percentages for the HA Cover entity.
-# 0 is closed (including the window wound up against its upper stop) and
-# anything above 0 is open. The small drops (anti-clatter, anti-pinch reverse,
-# vent and the drop between closed and short drop) sit with the existing
-# "above short drop" bucket at 25, and the long drop with the short drop at 50.
+# 0 is closed (including the window wound up against its upper stop, and the
+# state between fully closed and short drop, which the Lucid app shows as
+# closed) and anything above 0 is open. The small drops (anti-clatter,
+# anti-pinch reverse and vent) sit with the existing "above short drop" bucket
+# at 25, and the long drop with the short drop at 50.
 # UNKNOWN and UNKNOWN_DE_INITIALIZED are left out on purpose: they carry no
 # position, so the window reports as unknown rather than open.
 WINDOW_POSITION_AS_PERCENT = {
     WindowPositionStatus.WINDOW_POSITION_STATUS_FULLY_CLOSED: 0,
     WindowPositionStatus.WINDOW_POSITION_STATUS_HARD_STOP_UP: 0,
+    WindowPositionStatus.WINDOW_POSITION_STATUS_BETWEEN_FULLY_CLOSED_AND_SHORT_DROP_DOWN: 0,
     WindowPositionStatus.WINDOW_POSITION_STATUS_ANTICLATTER_POSITION: 25,
     WindowPositionStatus.WINDOW_POSITION_STATUS_ATP_REVERSE_POSITION: 25,
     WindowPositionStatus.WINDOW_POSITION_STATUS_VENT_DROP_POSITION: 25,
-    WindowPositionStatus.WINDOW_POSITION_STATUS_BETWEEN_FULLY_CLOSED_AND_SHORT_DROP_DOWN: 25,
     WindowPositionStatus.WINDOW_POSITION_STATUS_ABOVE_SHORT_DROP_POSITION: 25,
     WindowPositionStatus.WINDOW_POSITION_STATUS_SHORT_DROP_POSITION: 50,
     WindowPositionStatus.WINDOW_POSITION_STATUS_LONG_DROP_POSITION: 50,
