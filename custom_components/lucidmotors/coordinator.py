@@ -50,6 +50,27 @@ def charge_port_reading_is_reliable(vehicle: Vehicle) -> bool:
     )
 
 
+def cargo_reading_is_reliable(vehicle: Vehicle) -> bool:
+    """Return True if the reported frunk and trunk states can be trusted.
+
+    While the car is asleep (SLEEP, 12 or 13), Gravity reports the frunk
+    and trunk as not closed even though they are closed; they flip back to
+    closed as soon as the car wakes. Neither can move without waking the
+    car, so while asleep we keep the last trusted value. Unlike the charge
+    port, this happens whether or not the car is plugged in.
+    """
+    return vehicle.state.power not in IDLE_POWER_STATES
+
+
+# Closures whose reported state is unreliable in some power states, mapped
+# to the check that says when the reading can be trusted.
+CLOSURE_READING_IS_RELIABLE = {
+    "charge_port": charge_port_reading_is_reliable,
+    "front_cargo": cargo_reading_is_reliable,
+    "rear_cargo": cargo_reading_is_reliable,
+}
+
+
 _LOGGER = logging.getLogger(__name__)
 
 

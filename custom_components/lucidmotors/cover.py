@@ -30,7 +30,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import LucidBaseEntity
 from .const import DOMAIN
-from .coordinator import LucidDataUpdateCoordinator, charge_port_reading_is_reliable
+from .coordinator import CLOSURE_READING_IS_RELIABLE, LucidDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -307,14 +307,13 @@ class LucidCover(LucidBaseEntity, CoverEntity):
             state = getattr(state, attr)
         state = getattr(state, self.entity_description.key)
 
-        if (
-            self.entity_description.key == "charge_port"
-            and not charge_port_reading_is_reliable(self.vehicle)
-        ):
-            # Asleep and unplugged: the car reports the port as open even
-            # when it is closed, so keep the last trusted state.
+        is_reliable = CLOSURE_READING_IS_RELIABLE.get(self.entity_description.key)
+        if is_reliable is not None and not is_reliable(self.vehicle):
+            # Asleep, the car reports some closures as open even when they
+            # are closed, so keep the last trusted state.
             _LOGGER.debug(
-                "Ignoring charge port state of %s while asleep",
+                "Ignoring %s state of %s while asleep",
+                self.entity_description.key,
                 self.vehicle.config.nickname,
             )
         elif self.entity_description.is_closed is None:
