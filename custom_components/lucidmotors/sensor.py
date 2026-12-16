@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 import logging
-from typing import Any, cast, Optional
+from typing import Any, cast
 
 from lucidmotors import (
     Vehicle,
@@ -74,7 +74,7 @@ from homeassistant.util.unit_conversion import DistanceConverter
 
 from . import LucidBaseEntity
 from .const import DOMAIN
-from .coordinator import LucidDataUpdateCoordinator
+from .coordinator import IDLE_POWER_STATES, LucidDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -141,29 +141,28 @@ GENERAL_CHARGE_STATUS = {
 }
 
 
-# The battery module also sends sentinels in place of its energy reading: 255
-# (0xFF) and 65.535 (0xFFFF scaled by 1000). Neither is a real reading, and
-# either would look like a charge or a big drop to anything that trusts it.
+# The battery module can report 0xFF or 0xFFFF divided by 1000. The latter
+# can also be a real energy reading, so check it against the state of charge.
 KWHR_SENTINEL_MIN = 255.0
 KWHR_SENTINEL_FFFF = 65.535
-KWHR_SENTINEL_TOLERANCE = 0.01
+KWHR_SENTINEL_TOLERANCE = 1e-4
 
 
-def _plausible_kwhr(value: float, name: str) -> float | None:
-    """Return value, or None when it is a sentinel rather than a reading."""
-    if (
-        value <= 0
-        or value >= KWHR_SENTINEL_MIN
-        or abs(value - KWHR_SENTINEL_FFFF) < KWHR_SENTINEL_TOLERANCE
-    ):
-        _LOGGER.warning(
-            "Ignoring implausible %s of %s kWh: a sentinel, not a reading, so "
-            "this update is skipped",
-            name,
-            value,
-        )
-        return None
-    return value
+def _plausible_kwhr(vehicle: Vehicle) -> float | None:
+    """Return usable battery energy for the derived sensors."""
+    battery = vehicle.state.battery
+    value = battery.kwhr
+    if 0 < value < KWHR_SENTINEL_MIN:
+        if abs(value - KWHR_SENTINEL_FFFF) >= KWHR_SENTINEL_TOLERANCE:
+            return value
+        # Allow one percentage point for rounding. Missing fields read zero.
+        if (
+            value < battery.capacity_kwhr < KWHR_SENTINEL_MIN
+            and abs(100 * value / battery.capacity_kwhr - battery.charge_percent) <= 1
+        ):
+            return value
+    _LOGGER.debug("Skipping implausible battery energy of %s kWh", value)
+    return None
 
 
 # Below this distance since the last charge, efficiency is mostly noise: a few
@@ -234,6 +233,9 @@ def _cable_connected(charge_state: int) -> bool | None:
 # result is enormous. So each waits for at least this much before computing a
 # new value, and keeps its previous value until then.
 MIN_POWER_INTERVAL_S = 60.0
+# Allow for repeated snapshots between polls, but expire the last power
+# estimate if two full intervals pass without a usable replacement.
+MAX_POWER_AGE_S = 2 * MIN_POWER_INTERVAL_S
 MIN_EFFICIENCY_DISTANCE_MI = 1.0
 # The energy reading moves in steps, so one mile alone still read anywhere from
 # 57 to 636 Wh/mi on a real drive. Efficiency therefore updates every mile but
@@ -1124,7 +1126,7 @@ class LucidEfficiencySensor(LucidSensor):
         )
 
         odometer_km = self.vehicle.state.chassis.odometer_km
-        kwhr = _plausible_kwhr(self.vehicle.state.battery.kwhr, "battery energy")
+        kwhr = _plausible_kwhr(self.vehicle)
         # An unset odometer reads 0; skip it like a sentinel.
         if kwhr is not None and odometer_km > 0:
             self._add_sample(odometer_km, kwhr)
@@ -1195,6 +1197,8 @@ class LucidPowerSensor(LucidSensor):
         super().__init__(coordinator, vehicle, description)
         self._saved_last_updated_ms: int | None = None
         self._saved_kwhr: float | None = None
+        self._parked: bool | None = None
+        self._charge_state: int | None = None
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -1205,10 +1209,31 @@ class LucidPowerSensor(LucidSensor):
             self.vehicle.config.nickname,
         )
 
-        last_updated_ms = self.vehicle.state.last_updated_ms
-        kwhr = _plausible_kwhr(self.vehicle.state.battery.kwhr, "battery energy")
-        if kwhr is not None and last_updated_ms > 0:
-            self._add_sample(last_updated_ms, kwhr)
+        state = self.vehicle.state
+        parked = state.gear_position == GearPosition.GEAR_PARK
+        charge_state = state.charging.charge_state
+        cutoff_ms = (dt_util.utcnow().timestamp() - MAX_POWER_AGE_S) * 1000
+        stale = state.power in IDLE_POWER_STATES or state.last_updated_ms <= cutoff_ms
+
+        # Don't carry driving power into Park, or charging power past unplug.
+        # Discard the interval too, so waking up can't average across a sleep.
+        if (
+            stale
+            or parked != self._parked
+            or charge_state != self._charge_state
+            or (
+                self._saved_last_updated_ms is not None
+                and self._saved_last_updated_ms <= cutoff_ms
+            )
+        ):
+            self._attr_native_value = None
+            self._saved_last_updated_ms = None
+            self._saved_kwhr = None
+        self._parked = parked
+        self._charge_state = charge_state
+
+        if not stale and (kwhr := _plausible_kwhr(self.vehicle)) is not None:
+            self._add_sample(state.last_updated_ms, kwhr)
 
         super(LucidSensor, self)._handle_coordinator_update()
 
@@ -1218,6 +1243,7 @@ class LucidPowerSensor(LucidSensor):
             or self._saved_kwhr is None
             or last_updated_ms < self._saved_last_updated_ms
         ):
+            self._attr_native_value = None
             self._saved_last_updated_ms = last_updated_ms
             self._saved_kwhr = kwhr
             return
@@ -1382,7 +1408,7 @@ class LucidSinceChargeSensor(LucidSensor, RestoreEntity):
 
         state = self.vehicle.state
         odometer_km = state.chassis.odometer_km
-        kwhr = _plausible_kwhr(state.battery.kwhr, "battery energy")
+        kwhr = _plausible_kwhr(self.vehicle)
         connected = _cable_connected(state.charging.charge_state)
         baseline = self._baseline
         if connected is None:
@@ -1468,6 +1494,8 @@ class LucidDrivingEfficiencySinceChargeSensor(LucidSinceChargeSensor):
     def _take_baseline(self, odometer_km: float, kwhr: float, reason: str) -> None:
         super()._take_baseline(odometer_km, kwhr, reason)
         self._baseline.driving_kwh = 0.0
+        self._baseline.last_odometer_km = odometer_km
+        self._baseline.last_kwhr = kwhr
 
     def _sample(self, odometer_km: float, kwhr: float) -> None:
         baseline = self._baseline

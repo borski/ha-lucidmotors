@@ -57,6 +57,18 @@ Platform | Description
 `switch` | Start/stop charging
 `update` | Update notifications, release notes, and remote installation
 
+### Efficiency and power
+
+**Efficiency since charge** includes all battery use after unplugging, including
+climate and standby while parked. **Driving efficiency since charge** counts
+only intervals when the odometer advances. Both report mi/kWh after the first
+mile and keep their baseline across Home Assistant restarts.
+
+**Power usage** averages battery energy changes over at least a minute.
+Charging shows as negative power. The sensor returns to unknown when the car
+sleeps, enters or leaves Park, changes charging state, or goes two minutes
+without a new estimate.
+
 ## Screenshots
 ![Lucid Lovelace Card](.github/images/lovelace_card.png)
 ![Lucid Climate Card](.github/images/climate.png)
