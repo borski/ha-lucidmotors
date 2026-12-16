@@ -45,7 +45,7 @@ There are two methods to install this installation:
 Platform | Description
 -- | --
 `binary_sensor` | Tons of info from the car.
-`climate` | Precondition interior climate
+`climate` | Precondition the cabin. During Keep Climate, Pet Mode or residual heating, you can turn climate off but the target temperature is read-only.
 `sensor` | Yet more info from the car.
 `button` | Various actions like honk horn, flash lights, etc.
 `device_tracker` | Where's your car? :)
