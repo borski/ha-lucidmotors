@@ -6,7 +6,14 @@ from dataclasses import dataclass
 import logging
 from typing import Any, Optional
 
-from lucidmotors import APIError, Vehicle, HvacPower, DefrostState, MaxACState
+from lucidmotors import (
+    APIError,
+    Vehicle,
+    HvacPower,
+    DefrostState,
+    MaxACState,
+    KeepClimateStatus,
+)
 from lucidmotors.const import (
     PRECONDITION_TEMPERATURE_MIN,
     PRECONDITION_TEMPERATURE_MAX,
@@ -105,6 +112,22 @@ class LucidClimate(LucidBaseEntity, ClimateEntity):
         self._attr_hvac_mode = None
         self._attr_preset_mode = PRESET_NONE
 
+    def _is_climate_held(self) -> bool:
+        """Return whether the car is maintaining the cabin on its own."""
+        hvac = self.vehicle.state.hvac
+        # Some cars report HVAC_ON during Keep Climate or Pet Mode.
+        return hvac.power in (
+            HvacPower.HVAC_KEEP_TEMP,
+            HvacPower.HVAC_HEATSTROKE_PREVENTION,
+            HvacPower.HVAC_RESIDUAL_HEATING,
+        ) or (
+            hvac.power in (HvacPower.HVAC_ON, HvacPower.HVAC_PRECONDITION)
+            and hvac.keep_climate_status in (
+                KeepClimateStatus.KEEP_CLIMATE_STATUS_ENABLED,
+                KeepClimateStatus.KEEP_CLIMATE_STATUS_PET_MODE_ON,
+            )
+        )
+
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
@@ -131,9 +154,14 @@ class LucidClimate(LucidBaseEntity, ClimateEntity):
                     self._attr_hvac_mode = HVACMode.HEAT_COOL
                     self._attr_hvac_action = HVACAction.COOLING
                 else:
-                    self._attr_supported_features |= (
-                        ClimateEntityFeature.TARGET_TEMPERATURE
-                    )
+                    if self._is_climate_held():
+                        self._attr_supported_features &= (
+                            ~ClimateEntityFeature.TARGET_TEMPERATURE
+                        )
+                    else:
+                        self._attr_supported_features |= (
+                            ClimateEntityFeature.TARGET_TEMPERATURE
+                        )
                     current = self.vehicle.state.cabin.interior_temp
                     self._attr_hvac_mode = HVACMode.HEAT_COOL
                     target = self.vehicle.state.hvac.front_left_set_temperature
@@ -141,6 +169,17 @@ class LucidClimate(LucidBaseEntity, ClimateEntity):
                         self._attr_hvac_action = HVACAction.COOLING
                     else:
                         self._attr_hvac_action = HVACAction.HEATING
+            case _ if self._is_climate_held():
+                self._attr_hvac_mode = HVACMode.HEAT_COOL
+                if self.vehicle.state.hvac.power == HvacPower.HVAC_RESIDUAL_HEATING:
+                    self._attr_hvac_action = HVACAction.HEATING
+                elif self._attr_current_temperature >= self._attr_target_temperature:
+                    self._attr_hvac_action = HVACAction.COOLING
+                else:
+                    self._attr_hvac_action = HVACAction.HEATING
+                self._attr_supported_features &= (
+                    ~ClimateEntityFeature.TARGET_TEMPERATURE
+                )
             case HvacPower.HVAC_OFF:
                 self._attr_hvac_action = HVACAction.OFF
                 self._attr_hvac_mode = HVACMode.OFF
@@ -235,6 +274,11 @@ class LucidClimate(LucidBaseEntity, ClimateEntity):
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Set temperature."""
         temperature = kwargs.get("temperature")
+
+        # turn_on and set_hvac_mode bypass the target feature check. A target
+        # would start preconditioning and interrupt the hold. None turns it off.
+        if temperature is not None and self._is_climate_held():
+            return
 
         hvac_mode = self.hvac_mode
 
