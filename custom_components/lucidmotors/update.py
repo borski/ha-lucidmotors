@@ -7,7 +7,15 @@ from typing import Any
 from urllib.parse import urljoin
 from markdownify import MarkdownConverter
 
-from lucidmotors import Vehicle, APIError, UpdateState
+from lucidmotors import (
+    APIError,
+    DocumentType,
+    GetDocumentInfoResponse,
+    Model,
+    StatusCode,
+    UpdateState,
+    Vehicle,
+)
 
 from homeassistant.components.update import UpdateEntity, UpdateEntityFeature
 from homeassistant.config_entries import ConfigEntry
@@ -119,41 +127,70 @@ class LucidUpdateEntity(LucidBaseEntity, UpdateEntity):
             return self.installed_version
         return self.vehicle.state.software_update.version_available
 
+    async def _async_release_document(
+        self, version: str
+    ) -> GetDocumentInfoResponse | None:
+        """Look up full notes, then pre-install notes for a pending update."""
+        vehicle = self.vehicle
+        if vehicle.config.model == Model.MODEL_GRAVITY:
+            post = DocumentType.DOCUMENT_TYPE_GTY_RELEASE_NOTES_POST
+            pre = DocumentType.DOCUMENT_TYPE_GTY_RELEASE_NOTES_PRE
+        else:
+            post = DocumentType.DOCUMENT_TYPE_RELEASE_NOTES_POST
+            pre = DocumentType.DOCUMENT_TYPE_RELEASE_NOTES_PRE
+
+        document_types = (post, pre) if version != self.installed_version else (post,)
+        for document_type in document_types:
+            try:
+                notes = await self.api.get_document_info(vehicle, document_type, version)
+            except APIError as ex:
+                # Lucid sometimes wraps a missing document in an INTERNAL error.
+                if ex.code == StatusCode.NOT_FOUND or (
+                    ex.code == StatusCode.INTERNAL
+                    and "document info not found" in (ex.message or "").lower()
+                ):
+                    _LOGGER.debug(
+                        "No release notes for %s (%s): %s", version, document_type, ex
+                    )
+                    continue
+                raise HomeAssistantError(
+                    f"Could not load release notes for {version}."
+                ) from ex
+            if notes.url or notes.info.description:
+                return notes
+        return None
+
     async def async_release_notes(self) -> str | None:
-        """Return the release notes."""
-
-        # The API refuses this request unless it names the vehicle.
-        try:
-            update_release_notes = await self.api.get_update_release_notes(
-                self.latest_version, self.vehicle
-            )
-        except APIError as ex:
-            raise HomeAssistantError(
-                f"Failed to fetch release notes for {self.latest_version}: {ex}"
-            ) from ex
-
-        self._attr_release_url = update_release_notes.url
-        self._attr_release_summary = update_release_notes.info.description
+        """Return the release notes, if Lucid has published them."""
+        version = self.latest_version
+        notes = await self._async_release_document(version)
+        self._attr_release_url = None
+        self._attr_release_summary = None
+        if notes is None:
+            return None
+        self._attr_release_url = notes.url or None
+        self._attr_release_summary = notes.info.description or None
+        if not self._attr_release_url:
+            return self._attr_release_summary
 
         # The shared client avoids loading the CA bundle in the event loop.
         client = get_async_client(self.hass)
         try:
-            assert self._attr_release_url is not None
-
             response = await client.get(
                 self._attr_release_url,
                 follow_redirects=True,
                 headers={"Accept-Language": "en-US,en;q=0.9"},
             )
 
-            if response.status_code == 200:
-                return ReleaseNotesConverter(str(response.url)).convert(
-                    response.text
-                )
-            else:
-                return f"Failed to retrieve content from {self._attr_release_url}. Status code: {response.status_code}"
+            if response.status_code in (404, 410):
+                self._attr_release_url = None
+                return self._attr_release_summary
+            response.raise_for_status()
+            return ReleaseNotesConverter(str(response.url)).convert(response.text)
         except Exception as ex:
-            raise HomeAssistantError(ex) from ex
+            raise HomeAssistantError(
+                f"Could not load release notes for {version}."
+            ) from ex
 
     @callback
     def _handle_coordinator_update(self) -> None:

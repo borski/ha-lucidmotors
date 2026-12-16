@@ -57,6 +57,10 @@ Platform | Description
 `switch` | Start/stop charging
 `update` | Update notifications, release notes, and remote installation
 
+The update dialog looks up release notes for your model and software version.
+If Lucid hasn't published the full notes, it can show pre-install notes or a
+summary instead. Installation progress is reported independently.
+
 ## Screenshots
 ![Lucid Lovelace Card](.github/images/lovelace_card.png)
 ![Lucid Climate Card](.github/images/climate.png)
