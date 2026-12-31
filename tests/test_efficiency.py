@@ -58,6 +58,19 @@ class TestBatterySensors(TestCase):
         self.sample(108, 88)
         self.assertAlmostEqual(self.driving.native_value, 1.243, places=3)
 
+    def test_missed_charge_below_baseline(self):
+        """A charge that stops short of the old baseline still starts over."""
+        self.sample(100, 80)
+        self.sample(260, 40)
+        self.sample(262, 60)
+        self.sample(263, 59.5)
+        for entity in (self.driving, self.overall):
+            self.assertAlmostEqual(entity.extra_restore_state_data.kwhr, 59.5)
+            self.assertIsNone(entity.native_value)
+        self.sample(265, 58.5)
+        for entity in (self.driving, self.overall):
+            self.assertAlmostEqual(entity.native_value, 1.243, places=3)
+
     def test_car_moved_before_unplug_poll(self):
         """The first reading after unplugging excludes the last charging interval."""
         self.state.charging.charge_state = ChargeState.CHARGE_STATE_CHARGING

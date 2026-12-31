@@ -169,9 +169,10 @@ def _plausible_kwhr(vehicle: Vehicle) -> float | None:
 # hundred metres and a fraction of a kWh can come out at any number at all.
 MIN_DISTANCE_SINCE_CHARGE_MI = 1.0
 
-# A battery that holds more energy than it did at the baseline, by more than
-# regen alone plausibly adds, was charged while we weren't looking (Home
-# Assistant was down, or the API never showed the cable). Start over from here,
+# A battery that holds more energy than it did at the baseline or the last
+# reading, by more than regen alone plausibly adds, was charged while we weren't
+# looking (Home Assistant was down, or the API never showed the cable). The last
+# reading catches a charge that stops below the baseline. Start over from here,
 # but only once two readings in a row agree, so one bad value can't do it.
 MISSED_CHARGE_KWH = 2.0
 
@@ -1268,6 +1269,7 @@ class LucidChargeBaseline(ExtraStoredData):
     time: datetime | None = None
     cable_connected: bool | None = None
     native_value: float | None = None
+    last_kwhr: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return a dict representation of the baseline."""
@@ -1302,7 +1304,6 @@ class LucidDrivingBaseline(LucidChargeBaseline):
 
     driving_kwh: float = 0.0
     last_odometer_km: float | None = None
-    last_kwhr: float | None = None
 
 
 class LucidSinceChargeSensor(LucidSensor, RestoreEntity):
@@ -1372,7 +1373,9 @@ class LucidSinceChargeSensor(LucidSensor, RestoreEntity):
             baseline.kwhr is not None
             and not connected
             and not baseline.cable_connected
-            and kwhr > baseline.kwhr + MISSED_CHARGE_KWH
+            and kwhr
+            > min(baseline.kwhr, baseline.last_kwhr or baseline.kwhr)
+            + MISSED_CHARGE_KWH
         )
         if rise and not self._rise_pending:
             # Wait for the next reading before trusting it.
@@ -1423,6 +1426,7 @@ class LucidSinceChargeSensor(LucidSensor, RestoreEntity):
         ):
             baseline.cable_connected = connected
             self._sample(odometer_km, kwhr)
+            baseline.last_kwhr = kwhr
 
             # While plugged in the battery is filling, so the figure would go
             # negative. Hold the last value until the cable comes out.
@@ -1503,7 +1507,6 @@ class LucidDrivingEfficiencySinceChargeSensor(LucidSinceChargeSensor):
             baseline.last_odometer_km, baseline.last_kwhr, odometer_km, kwhr
         )
         baseline.last_odometer_km = odometer_km
-        baseline.last_kwhr = kwhr
 
     def _value(self, odometer_km: float, kwhr: float) -> float | None:
         self._distance_mi = DistanceConverter.convert(
